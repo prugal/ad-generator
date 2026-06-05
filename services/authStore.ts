@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import type { User, Session } from '@supabase/supabase-js';
-import { authService, type OAuthProvider } from './authService';
+import { authService, startYandexLogin, type OAuthProvider } from './authService';
 
 interface AuthState {
   user: User | null;
@@ -66,7 +66,9 @@ export const useAuthStore = create<AuthState>()(
       },
 
       signInWithYandex: async () => {
-        await useAuthStore.getState().signInWithOAuth('yandex');
+        const redirectPath =
+          typeof window !== 'undefined' ? window.location.pathname : '/';
+        startYandexLogin(redirectPath);
       },
 
       sendMagicLink: async (email) => {
