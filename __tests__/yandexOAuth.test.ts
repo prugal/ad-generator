@@ -51,6 +51,16 @@ describe('exchangeCodeForToken', () => {
       exchangeCodeForToken({ code: 'c', clientId: 'cid', clientSecret: 'secret' }),
     ).rejects.toThrow(/token exchange failed/i);
   });
+
+  it('бросает ошибку, если в ответе нет access_token', async () => {
+    (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: true,
+      json: async () => ({}),
+    });
+    await expect(
+      exchangeCodeForToken({ code: 'c', clientId: 'cid', clientSecret: 'secret' }),
+    ).rejects.toThrow(/no access_token/i);
+  });
 });
 
 describe('fetchYandexProfile', () => {
@@ -80,5 +90,31 @@ describe('fetchYandexProfile', () => {
       json: async () => ({ id: '42', display_name: 'Иван' }),
     });
     await expect(fetchYandexProfile('tok')).rejects.toThrow('NO_EMAIL');
+  });
+
+  it('бросает ошибку при не-ok ответе профиля', async () => {
+    (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: false,
+      status: 401,
+      json: async () => ({}),
+    });
+    await expect(fetchYandexProfile('tok')).rejects.toThrow(/profile request failed/i);
+  });
+
+  it('использует emails[0], если default_email отсутствует', async () => {
+    (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: true,
+      json: async () => ({ id: '42', emails: ['alt@yandex.ru'], login: 'alt' }),
+    });
+    const profile = await fetchYandexProfile('tok');
+    expect(profile.email).toBe('alt@yandex.ru');
+  });
+
+  it('бросает NO_ID, если id отсутствует', async () => {
+    (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: true,
+      json: async () => ({ default_email: 'user@yandex.ru', display_name: 'Иван' }),
+    });
+    await expect(fetchYandexProfile('tok')).rejects.toThrow('NO_ID');
   });
 });

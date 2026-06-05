@@ -74,9 +74,14 @@ export async function fetchYandexProfile(accessToken: string): Promise<YandexPro
     throw new Error('NO_EMAIL');
   }
 
+  const yandexId = data.id;
+  if (!yandexId) {
+    throw new Error('NO_ID');
+  }
+
   return {
     email,
-    yandexId: data.id ?? '',
+    yandexId,
     name: data.display_name ?? data.real_name ?? data.login ?? null,
   };
 }
