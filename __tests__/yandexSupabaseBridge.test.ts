@@ -34,6 +34,7 @@ describe('ensureUserAndCreateMagicToken', () => {
       user_metadata: { yandex_id: '42', full_name: 'Иван', provider: 'yandex' },
     });
     expect(token).toBe('hash123');
+    expect(generateLink).toHaveBeenCalledWith({ type: 'magiclink', email: 'user@yandex.ru' });
   });
 
   it('игнорирует ошибку "already registered" и всё равно генерирует токен', async () => {
@@ -57,5 +58,15 @@ describe('ensureUserAndCreateMagicToken', () => {
     createUser.mockResolvedValue({ data: { user: { id: 'u1' } }, error: null });
     generateLink.mockResolvedValue({ data: { properties: {} }, error: null });
     await expect(ensureUserAndCreateMagicToken(profile)).rejects.toThrow(/magic link/i);
+  });
+
+  it('опускает full_name, если имя отсутствует', async () => {
+    createUser.mockResolvedValue({ data: { user: { id: 'u1' } }, error: null });
+    await ensureUserAndCreateMagicToken({ email: 'no-name@yandex.ru', yandexId: '7', name: null });
+    expect(createUser).toHaveBeenCalledWith({
+      email: 'no-name@yandex.ru',
+      email_confirm: true,
+      user_metadata: { yandex_id: '7', full_name: undefined, provider: 'yandex' },
+    });
   });
 });

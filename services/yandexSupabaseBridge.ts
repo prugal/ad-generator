@@ -9,7 +9,7 @@ export async function ensureUserAndCreateMagicToken(profile: YandexProfile): Pro
     email_confirm: true,
     user_metadata: {
       yandex_id: profile.yandexId,
-      full_name: profile.name,
+      full_name: profile.name ?? undefined,
       provider: 'yandex',
     },
   });
