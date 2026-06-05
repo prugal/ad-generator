@@ -41,6 +41,16 @@ function buildSiteUrl(): string {
   }
 }
 
+export function startYandexLogin(redirectPath: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    sessionStorage.setItem('auth_redirect_path', redirectPath);
+  } catch {
+    // sessionStorage недоступен — продолжаем без сохранения пути
+  }
+  window.location.href = '/api/auth/yandex/start';
+}
+
 export const authService = {
   async signInWithOAuth(provider: OAuthProvider): Promise<AuthResponse> {
     try {
@@ -56,7 +66,7 @@ export const authService = {
       }
 
       const siteUrl = buildSiteUrl();
-      const supabaseProvider = provider === 'yandex' ? 'custom:yandex' : provider;
+      const supabaseProvider = provider;
 
       const oauthOptions: Record<string, unknown> = {
         redirectTo: `${siteUrl}/auth/callback`,
