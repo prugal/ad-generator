@@ -1,82 +1,106 @@
-## Yandex login setup (Supabase custom OAuth provider)
+# Yandex login setup (собственный server-side OAuth-мост)
 
-### Why `provider: 'yandex'` failed
+> Историческая справка: ранее вход через Яндекс пытались сделать через Supabase
+> custom OAuth provider (`custom:yandex`). Этот путь не заработал, потому что
+> Яндекс не является стандартным OIDC-провайдером, а хостинговый Supabase Auth
+> его не поддерживает. Текущая реализация — собственный OAuth-мост на наших
+> серверных роутах, завершающийся обычной сессией Supabase.
 
-Ошибка `Unsupported provider: Provider yandex could not be found` означает, что в Supabase не был корректно создан custom OAuth provider `yandex`.
+## Как это работает
 
-### What was changed in code
+```
+Кнопка «Войти через Яндекс»
+  → GET /api/auth/yandex/start      (генерит state, ставит httpOnly-cookie, редирект на Яндекс)
+  → oauth.yandex.ru/authorize       (пользователь логинится)
+  → GET /api/auth/yandex/callback   (проверка state, code→token, профиль,
+                                      supabaseAdmin создаёт/находит юзера по email,
+                                      генерит magic-link token_hash)
+  → /auth/callback?token_hash&type  (клиент вызывает verifyOtp → сессия Supabase)
+```
 
-- `services/authService.ts`
-  - Yandex path использует `supabase.auth.signInWithOAuth({ provider: 'custom:yandex' })`.
-- `components/AuthButton.tsx`
-  - Yandex button показывает понятную ошибку, если провайдер не настроен в Supabase.
+Ключ идентификации аккаунта — **email**: вход через Яндекс с тем же email, что и
+существующий Google-аккаунт, переиспользует тот же аккаунт Supabase.
 
-### Environment variables
+Связанные файлы:
+- `services/yandexOAuth.ts` — построение authorize-URL, обмен кода на токен, профиль
+- `services/yandexSupabaseBridge.ts` — создание/поиск пользователя + magic-link токен
+- `app/api/auth/yandex/start/route.ts`, `app/api/auth/yandex/callback/route.ts`
+- `app/auth/callback/page.tsx` — `verifyOtp` по `token_hash`
+- `components/AuthButton.tsx`, `services/authService.ts` (`startYandexLogin`)
 
-Специальные env для Yandex не требуются (кроме стандартных Supabase URL/key).
+## Переменные окружения
 
----
+```env
+YANDEX_CLIENT_ID=        # client id приложения Yandex OAuth
+YANDEX_CLIENT_SECRET=    # client secret (только сервер, не уходит в браузер)
+```
 
-## Step-by-step configuration
+Также используются уже существующие:
+- `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` — серверный admin-клиент Supabase
+- `NEXT_PUBLIC_SITE_URL` — из него строятся `redirect_uri` и финальные редиректы
 
-### 1) Create app in Yandex OAuth
+## Пошаговая настройка
 
-In Yandex OAuth console:
+### 1) Приложение в Yandex OAuth
 
-1. Create app (`Web services` platform).
-2. Set required permissions (at least basic profile/email according to your needs).
-3. Add redirect URI provided by Supabase SSO/OIDC configuration.
+В консоли Yandex OAuth:
 
-Notes from Yandex docs:
-- redirect URI must match exactly;
-- do not use localhost in Yandex redirect URI settings.
+1. Создать приложение (платформа `Веб-сервисы`).
+2. Выдать право **«Доступ к адресу электронной почты»** (`login:email`). Без него
+   профиль придёт без email, и вход завершится ошибкой `NO_EMAIL`.
+3. Добавить **Redirect URI**: `<NEXT_PUBLIC_SITE_URL>/api/auth/yandex/callback`.
 
-### 2) Configure custom OAuth provider in Supabase
+Заметки из документации Яндекса:
+- redirect URI должен совпадать точно;
+- **localhost в redirect URI использовать нельзя** — для локального теста нужен
+  публичный https-адрес (туннель, напр. ngrok/cloudflared), его же прописать в
+  `NEXT_PUBLIC_SITE_URL`.
 
-In Supabase dashboard:
+Запрос авторизации явно передаёт `scope=login:email`, но право всё равно должно
+быть выдано в настройках приложения.
 
-1. Open your project.
-2. Go to Authentication -> Providers -> **OAuth provider** (custom).
-3. Create provider:
-   - Provider Identifier: `yandex`
-   - Protocol: `oauth2`
-   - Authorization URL: `https://oauth.yandex.ru/authorize`
-   - Token URL: `https://oauth.yandex.ru/token`
-   - Userinfo URL: `https://login.yandex.ru/info`
-   - Scopes: `login:email login:info` (через пробел)
-4. Сохраните провайдер.
+### 2) Supabase
 
-Важно: в запросе к Supabase этот провайдер вызывается как `custom:yandex`.
+1. Authentication → Providers: провайдер **Email** включён (нужно для
+   `verifyOtp` по magic-link). Если у вас уже работают magic-link — всё готово.
+2. Authentication → URL Configuration: `<NEXT_PUBLIC_SITE_URL>/auth/callback`
+   присутствует в списке разрешённых Redirect URLs.
 
-### 3) Redirect URLs
+Отдельная настройка провайдера для Яндекса в Supabase **не требуется** — мост не
+использует Supabase OAuth для Яндекса.
 
-For this app, post-auth callback is:
+### 3) База данных
 
-`<your-site-url>/auth/callback`
+Дополнительных миграций не нужно. Существующий триггер `on_auth_user_created`
+(`supabase/migrations/20260402_cabinet_support.sql`) автоматически создаёт профиль
+в `public.users` при появлении пользователя в `auth.users`; `full_name`
+подтягивается из `user_metadata`, который заполняет мост. Кредиты создаются лениво.
+Онбординг Яндекс-пользователя идентичен Google.
 
-Make sure this URL is:
-- allowed in Supabase Auth redirect URLs;
-- used as `redirectTo` (already done in code);
-- aligned with your Yandex OAuth app setup.
+## Проверка
 
-### 4) Verify flow
-
-1. Start app.
-2. Open login modal.
-3. Click `Войти через Яндекс`.
-4. Complete Yandex auth.
-5. You should return to `/auth/callback`, then redirect to saved path or `/generator`.
-
----
+1. Запустить приложение, открыть модалку входа.
+2. Нажать `Войти через Яндекс` → редирект на `oauth.yandex.ru`.
+3. Подтвердить вход в Яндексе.
+4. Вернуться на `/auth/callback`, увидеть «Успешный вход!», затем редирект на
+   сохранённый путь или `/generator`.
+5. Проверить, что в Supabase появился/найден пользователь с этим email, а кабинет
+   и кредиты доступны.
 
 ## Troubleshooting
 
-- `Unsupported provider: Provider yandex could not be found`
-  - В Supabase отсутствует custom OAuth provider с identifier `yandex`.
-  - Проверьте, что provider сохранен именно как `yandex`.
+- **«У аккаунта Яндекса нет доступного email» / `NO_EMAIL`**
+  - Приложению Яндекса не выдано право на email. Включите «Доступ к адресу
+    электронной почты».
 
-- `invalid_scope` / ошибки scope
-  - Используйте scopes через пробел: `login:email login:info`.
+- **«Ошибка авторизации Яндекса. Повторите вход.»**
+  - Несовпадение/отсутствие `state` (CSRF-cookie). Часто из-за того, что cookie не
+    дожила (другой домен/протокол) — проверьте `NEXT_PUBLIC_SITE_URL` и https.
 
-- Redirect mismatch errors
-  - Check exact callback URL consistency in Yandex app, Supabase provider settings, and Supabase allowed redirects.
+- **Redirect mismatch на стороне Яндекса**
+  - Точное совпадение `<NEXT_PUBLIC_SITE_URL>/api/auth/yandex/callback` с Redirect
+    URI в настройках приложения Яндекса.
+
+- **«Не удалось войти через Яндекс. Попробуйте ещё раз.»**
+  - Общая ошибка обмена кода/профиля или генерации сессии. Проверьте
+    `YANDEX_CLIENT_ID/SECRET` и серверные `SUPABASE_*`.

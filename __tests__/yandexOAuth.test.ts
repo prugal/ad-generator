@@ -17,6 +17,7 @@ describe('buildAuthorizeUrl', () => {
     expect(url).toContain('client_id=cid');
     expect(url).toContain('redirect_uri=https%3A%2F%2Fapp.example%2Fapi%2Fauth%2Fyandex%2Fcallback');
     expect(url).toContain('state=st123');
+    expect(url).toContain('scope=login%3Aemail');
   });
 });
 

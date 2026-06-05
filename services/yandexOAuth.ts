@@ -18,6 +18,7 @@ export function buildAuthorizeUrl(params: {
     client_id: params.clientId,
     redirect_uri: params.redirectUri,
     state: params.state,
+    scope: 'login:email',
   });
   return `${YANDEX_AUTHORIZE_URL}?${query.toString()}`;
 }
