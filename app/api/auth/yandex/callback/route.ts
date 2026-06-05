@@ -22,7 +22,9 @@ export async function GET(request: NextRequest) {
   const clientId = process.env.YANDEX_CLIENT_ID;
   const clientSecret = process.env.YANDEX_CLIENT_SECRET;
   if (!clientId || !clientSecret) {
-    return failRedirect('Вход через Яндекс не настроен.');
+    const res = failRedirect('Вход через Яндекс не настроен.');
+    res.cookies.delete('yandex_oauth_state');
+    return res;
   }
 
   try {
