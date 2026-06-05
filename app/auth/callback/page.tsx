@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import type { EmailOtpType } from '@supabase/supabase-js';
 import { supabase } from '../../../services/supabase';
 import { useAuthStore } from '../../../services/authStore';
 
@@ -29,8 +30,18 @@ export default function AuthCallback() {
         }
 
         const oauthCode = queryParams.get('code');
+        const tokenHash = queryParams.get('token_hash');
+        const otpType = queryParams.get('type');
 
-        if (oauthCode) {
+        if (tokenHash && otpType) {
+          const { error: verifyError } = await supabase.auth.verifyOtp({
+            token_hash: tokenHash,
+            type: otpType as EmailOtpType,
+          });
+          if (verifyError) {
+            throw verifyError;
+          }
+        } else if (oauthCode) {
           const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(oauthCode);
           if (exchangeError) {
             throw exchangeError;
