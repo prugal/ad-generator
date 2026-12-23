@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex"><title>Контроль маржи · ProfitText</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:3vw;max-width:1120px;background:#f4f6f4;color:#142f30;font:16px/1.5 system-ui}header,.bar{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}header{font-weight:750;font-size:21px}small,p{color:#516768;font-size:14px;font-weight:400}h1{font-size:clamp(30px,5vw,52px);letter-spacing:-.04em;line-height:1.1;margin:48px 0 12px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:16px;margin:26px 0}label{font-weight:600}textarea,input,button,section{border:1px solid #cdd9d7;border-radius:12px;padding:12px;background:white;color:inherit}textarea{display:block;width:100%;margin-top:8px;font:15px/1.65 monospace;white-space:pre;tab-size:12}input{width:85px;font:inherit}button{font:600 15px system-ui;cursor:pointer}button.primary{background:#00695b;color:white;border:0;padding:14px 24px}button:hover{filter:brightness(.93)}section{margin-top:24px;padding:20px;overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap;font-variant-numeric:tabular-nums}td,th{padding:12px;text-align:right;border-bottom:1px solid #edf1ef}th{font-size:13px;color:#516768}td:first-child,th:first-child{text-align:left}tr.warn{background:#fff4e8;color:#923911}#error{color:#992e16}h2{font-size:21px;margin:0}
+</style>
+<header>◩ ProfitText <small>Обработка в браузере · Данные остаются на устройстве</small></header>
+<h1>Что пора переоценить?</h1>
+Вставьте два списка из Excel без заголовков. Сопоставим артикулы и рассчитаем минимальную цену для нужной маржи.
+<p>Для примера заполнены тестовые данные. Разделитель столбцов — табуляция или точка с запятой. Цены в рублях.</p>
+<div class="grid">
+<label>Магазин · артикул и розничная цена<textarea id="shop" rows="6" spellcheck="false">A-105	1200
+B-220	3100
+C-003	850
+D-018	1540
+E-001	990</textarea></label>
+<label>Поставщик · артикул и новая закупка<textarea id="vendor" rows="6" spellcheck="false">A-105	960
+B-220	2100
+C-003	900
+D-018	1155</textarea></label></div>
+<div class="bar"><label>Целевая маржа <input type="number" id="goal" value="25" min="0" max="99.99" step="0.01"> %</label>
+<button id="clear">Очистить</button><button class="primary" id="run">Проверить цены →</button></div>
+<div id="error" role="alert"></div>
+<section id="report" hidden><div class="bar"><h2 id="summary" aria-live="polite"></h2><button id="save">Скачать CSV</button></div>
+<p>Маржа = (розница − закупка) / розница. Минимальную цену округляем вверх до рубля. Доставка, налоги и комиссии в расчёт не входят.</p>
+<table><thead><tr><th>Артикул</th><th>Розница, ₽</th><th>Закупка, ₽</th><th>Маржа</th><th>Мин. цена, ₽</th><th>Статус</th></tr></thead><tbody id="rows"></tbody></table></section>
+<p>Используйте уникальные артикулы. Регистр букв и ведущие нули учитываются. Отчёт включает только позиции магазина.</p>
+<script>
+const el=id=>document.getElementById(id)
+function parseList(raw,name){
+ const out=new Map()
+ raw.split(/\r?\n/).forEach((line,i)=>{
+  if(!line.trim())return
+  const [sku,v='',...extra]=line.split(/[;\t]/).map(s=>s.trim())
+  const price=v.replace(/[ \u00a0\u202f]/g,'').replace(',','.')
+  const cents=Math.round(Number(price)*100)
+  const where=name+', строка '+(i+1)+'. '
+  if(!sku||extra.length||!/^\d+(\.\d{1,2})?$/.test(price)||cents<=0||cents>1e11)throw Error(where+'Укажите артикул и цену от 0,01 до 1 млрд ₽ без заголовков.')
+  if(out.has(sku))throw Error(where+'Повтор артикула '+sku)
+  out.set(sku,cents)
+ })
+ if(!out.size)throw Error('Заполните список «'+name+'».')
+ return out
+}
+function calculate(shop,vendor,target){
+ if(!Number.isInteger(target)||target<0||target>=10000)throw Error('Укажите маржу от 0 до 99,99 %.')
+ return Array.from(shop,([sku,r])=>{
+  const c=vendor.get(sku)
+  if(!c)return [sku,r/100,null,null,null,'Нет закупки']
+  const below=(r-c)*10000<target*r
+  return [sku,r/100,c/100,((r-c)*100/r).toFixed(2).replace('.',',')+'%',Math.ceil(c*100/(10000-target)),below?'Повысить':'В норме']
+ })
+}
+let data=[]
+function reset(){el('report').hidden=true;el('error').textContent='';data=[]}
+function run(){
+ reset()
+ try{
+  data=calculate(parseList(el('shop').value,'Магазин'),parseList(el('vendor').value,'Поставщик'),Math.round(el('goal').valueAsNumber*100))
+  const count=status=>data.filter(row=>row[5]===status).length
+  el('summary').textContent='Ниже цели — '+count('Повысить')+' из '+data.length+' · Без закупки — '+count('Нет закупки')
+  el('rows').replaceChildren()
+  for(const row of data.slice(0,200)){
+   const tr=el('rows').insertRow()
+   if(row[5]==='Повысить')tr.className='warn'
+   for(const v of row)tr.insertCell().textContent=v===null?'—':v.toLocaleString('ru-RU')
+  }
+  if(data.length>200)el('summary').textContent+=' · Показаны первые 200'
+  el('report').hidden=false
+ }catch(e){el('error').textContent=e.message}
+}
+el('save').onclick=()=>{
+ const quote=v=>'"'+String(v??'').replace(/"/g,'""')+'"'
+ const lines=data.map(([sku,...values])=>[(/^[=+@\-]/.test(sku)?"'":'')+sku,...values.map(v=>typeof v==='number'?String(v).replace('.',','):v)].map(quote).join(';'))
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob(['\uFEFFАртикул;Розница;Закупка;Маржа;Мин. цена;Статус\r\n'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'}))
+ a.download='margin.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+}
+document.addEventListener('input',reset)
+el('clear').onclick=()=>{reset();el('shop').value=el('vendor').value='';el('shop').focus()}
+el('run').onclick=run
+run()
+</script></html>
